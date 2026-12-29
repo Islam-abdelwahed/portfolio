@@ -1,0 +1,38 @@
+# Builds the site and publishes it to the gh-pages branch, which GitHub Pages serves.
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Publish dist to gh-pages
+        run: |
+          git fetch origin gh-pages
+          git worktree add ../site origin/gh-pages
+          cd ../site
+          git rm -rq .
+          cp -r "$GITHUB_WORKSPACE/dist/." .
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Deploy $GITHUB_SHA"
+          git push origin HEAD:gh-pages
