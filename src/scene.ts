@@ -295,8 +295,9 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   box(world, 0.16, H, 1.48, M.wall, EX, H / 2, 1.96);
   box(world, 0.16, H - 2.12, 0.94, M.wall, EX, 2.12 + (H - 2.12) / 2, 0.75);
   // corridor
-  box(world, 4.2, H, 0.14, M.hall, -5.1, H / 2, -0.42);
-  box(world, 4.2, H, 0.14, M.hall, -5.1, H / 2, 3.12);
+  // they stop inside the west wall: flush with its room side, their ends showed through as a strip of wood
+  box(world, 4.1, H, 0.14, M.hall, -5.15, H / 2, -0.42);
+  box(world, 4.1, H, 0.14, M.hall, -5.15, H / 2, 3.12);
   box(world, 0.14, H, 3.7, M.hall, -7.15, H / 2, 1.35);
   box(world, 0.02, H, 1.26, M.hall, WX - 0.09, H / 2, 0.24, false);
   box(world, 0.02, H, 1.26, M.hall, WX - 0.09, H / 2, 2.46, false);
@@ -578,7 +579,8 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     cyl(mug, 0.034, 0.034, 0.004, M.black, 0, 0.002, 0);
     cyl(mug, 0.044, 0.043, 0.02, M.black, 0, 0.18, 0, 40);
     rbox(mug, 0.022, 0.008, 0.014, M.steel, 0, 0.193, -0.02, 0.003);
-    frame(g, portrait, 0.1, 1, 1.0, 0.835, -0.27, -0.5, { dark: true, mat: 0.012, lean: 0.16 });
+    // between the monitor and the mug: behind the laptop the lid hid it, and right of it the text card does
+    frame(g, image('./islam-desk.jpg'), 0.1, 1, 0.45, 0.835, -0.16, 0.3, { dark: true, mat: 0.012, lean: 0.16 });
     // the PC under the desk: glass side, lit fans
     const pc = group(g, 0.8, 0, 0.02);
     rbox(pc, 0.22, 0.46, 0.44, M.black, 0, 0.25, 0, 0.01);
@@ -649,7 +651,7 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     });
     for (const x of [3.7, 4.9, 6.1]) for (const z of [0.53, 0.97]) cyl(world, 0.008, 0.008, 0.4, M.steel, x, 2.5, z, 6);
 
-    // access: a console with the audit log, and a padlocked rack door next to it
+    // access: a console with the audit log
     const a = rowA[1];
     box(a, 0.5, 0.5, 0.02, M.black, 0, 1.42, F, false);
     display(a, S.auditLog(), 0.44, 0, 1.44, F + 0.03, 0);
@@ -657,8 +659,6 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     box(a, 0.5, 0.6, 0.01, rackFace[1], 0, 0.72, F + 0.003, false);
     box(a, 0.5, 0.26, 0.01, rackFace[2], 0, 1.84, F + 0.003, false);
     plate(a, 'KEYCLOAK · AUTH', 0.3, 0.035, 0, 1.725, F + 0.012, { bg: '#e9e8e4', fg: '#14161c', size: 0.62 });
-    rbox(rowA[2], 0.035, 0.04, 0.014, M.brass, -0.22, 1.05, F + 0.02, 0.004);
-    put(rowA[2], new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.004, 8, 16, Math.PI), M.metal), -0.22, 1.07, F + 0.02);
 
     // deploy: a blade chassis whose nodes fail and recover, and the pipeline console
     const b = rowB[3];
@@ -707,8 +707,9 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     box(g, 0.011, 0.0016, 0.009, M.brass, 0.085, 0.7596, 0.215, false).rotation.y = -0.5;
     // the wire that carries the money from payments into the vault
     const wire = std({ color: '#ffb238', roughness: 0.4 });
-    cyl(g, 0.006, 0.006, 0.4, wire, 0.48, 0.763, -0.24, 8).rotation.z = Math.PI / 2;
-    cyl(g, 0.006, 0.006, 0.16, wire, 0.68, 0.69, -0.24, 8);
+    const run = new THREE.CatmullRomCurve3([[0.28, 0.763, -0.24], [0.4, 0.763, -0.2], [0.5, 0.763, -0.25], [0.545, 0.76, -0.24], [0.575, 0.72, -0.235], [0.6, 0.6, -0.22], [0.65, 0.5, -0.19], [0.7, 0.46, -0.16]].map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'catmullrom', 0.5);
+    put(g, new THREE.Mesh(new THREE.TubeGeometry(run, 60, 0.0045, 8), wire), 0, 0, 0);
+    cyl(g, 0.007, 0.007, 0.03, M.black, 0.69, 0.466, -0.166, 8).rotation.set(0.5, 0, -1.0); // strain relief where it enters the vault
     // the vault, door ajar
     const v = group(g, 0.95, 0, 0.0);
     rbox(v, 0.52, 0.62, 0.5, M.steel, 0, 0.31, 0, 0.012);
@@ -772,10 +773,13 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     cyl(g, 0.035, 0.035, 0.03, M.metal, 0.2, 0.936, 0.22);
     rbox(g, 0.07, 0.03, 0.13, std({ color: '#e0a82e', roughness: 0.6 }), -0.5, 0.936, 0.18, 0.01).rotation.y = 0.3;
     // the camera, on the wall above, looking back at you
-    const cam = group(g, 0.05, 2.1, -0.3);
-    box(cam, 0.06, 0.06, 0.1, M.white, 0, 0.04, 0);
-    cyl(cam, 0.012, 0.012, 0.12, M.white, 0, -0.01, 0.08, 10).rotation.x = 0.8;
-    const head = group(cam, 0, -0.07, 0.16);
+    // the wall is 0.4 behind the bench centre: plate on the wall, arm out, ball joint, then the head
+    const cam = group(g, 0.05, 2.1, -0.4);
+    cyl(cam, 0.045, 0.045, 0.012, M.white, 0, 0, 0.006, 20).rotation.x = Math.PI / 2;
+    cyl(cam, 0.011, 0.011, 0.13, M.white, 0, 0, 0.07, 10).rotation.x = Math.PI / 2;
+    put(cam, new THREE.Mesh(new THREE.SphereGeometry(0.02, 14, 10), M.white), 0, 0, 0.14);
+    cyl(cam, 0.011, 0.011, 0.05, M.white, 0, -0.025, 0.14, 10);
+    const head = group(cam, 0, -0.085, 0.17);
     head.rotation.x = 0.42;
     rbox(head, 0.075, 0.075, 0.2, M.white, 0, 0, 0, 0.012);
     box(head, 0.085, 0.008, 0.23, M.white, 0, 0.042, 0.01);
