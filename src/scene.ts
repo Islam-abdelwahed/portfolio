@@ -10,6 +10,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import * as S from './screens';
 import type { Screen } from './screens';
 import * as T from './textures';
@@ -89,29 +92,81 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType }));
   composer.addPass(new RenderPass(scene, camera));
+  // Depth of field: what the camera looks at is sharp, nearer and farther things soften.
+  /** Haze, light shafts and dust: see-through, so they are hidden while depth is measured. */
+  const fx = new THREE.Group();
+  scene.add(fx);
+  const bokeh = new BokehPass(scene, camera, { focus: 2.5, aperture: 0.0022, maxblur: 0.005 });
+  // Nothing within a metre of the focus distance is blurred at all, so a whole
+  // wall of photos stays sharp, not only the one point the camera aims at.
+  let dofOk = true;
+  {
+    const m = (bokeh as unknown as { materialBokeh: THREE.ShaderMaterial }).materialBokeh;
+    const line = 'float factor = ( focus + viewZ );';
+    if (m.fragmentShader.includes(line)) {
+      m.fragmentShader = m.fragmentShader.replace(line, 'float factor = ( focus + viewZ ); factor = sign( factor ) * max( abs( factor ) - 1.0, 0.0 );');
+      m.needsUpdate = true;
+    } else dofOk = false; // the shader changed under us: no blur is better than blurred photos
+  }
+  const bokehRender = bokeh.render.bind(bokeh);
+  bokeh.render = (...a: Parameters<typeof bokehRender>) => {
+    fx.visible = false;
+    bokehRender(...a);
+    fx.visible = true;
+  };
+  composer.addPass(bokeh);
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.4, 0.7, 1.1));
   composer.addPass(new OutputPass());
+  // Colour grade, on the finished picture: cool shadows and warm highlights,
+  // a little more contrast, darker corners, fine grain.
+  const grade = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, t: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D tDiffuse; uniform float t; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c += mix(vec3(-0.010, -0.004, 0.018), vec3(0.018, 0.008, -0.012), smoothstep(0.15, 0.8, l));
+        c = clamp(c, 0.0, 1.0);
+        c = mix(c, c * c * (3.0 - 2.0 * c), 0.3);
+        c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.08);
+        vec2 d = vUv - 0.5;
+        c *= 1.0 - dot(d, d) * 0.5;
+        float n = fract(sin(dot(vUv * vec2(1920.0, 1080.0) + t * 60.0, vec2(12.9898, 78.233))) * 43758.5453);
+        c += (n - 0.5) * 0.02;
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  composer.addPass(grade);
+  scene.fog = new THREE.FogExp2('#221a3a', 0.05); // a little haze in the air
+  RectAreaLightUniformsLib.init();
 
   // ---- materials ---------------------------------------------------------------
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
   const planks = T.woodTexture();
   planks.wrapS = planks.wrapT = THREE.RepeatWrapping;
   planks.repeat.set(2, 6);
+  // Bump maps give a surface relief (paint grain, wood grain, cloth weave);
+  // roughness maps make it shiny in some places and dull in others (wear, smudges, brushing).
+  const grain = T.woodTexture();
+  const plaster = T.plasterBump(5, 3);
+  const brushed = T.brushedMap();
   const M = {
-    wall: std({ map: T.paintTexture('#3a3d4a', 3, 2), roughness: 0.92 }),
-    hall: std({ map: T.paintTexture('#4a4640', 3, 2), roughness: 0.92 }),
+    wall: std({ map: T.paintTexture('#3a3d4a', 3, 2), roughness: 0.92, bumpMap: plaster, bumpScale: 0.7 }),
+    hall: std({ map: T.paintTexture('#4a4640', 3, 2), roughness: 0.92, bumpMap: plaster, bumpScale: 0.7 }),
     ceil: std({ color: '#15151a', roughness: 1 }),
-    wood: std({ map: T.woodTexture(), roughness: 0.5 }),
-    planks: std({ map: planks, roughness: 0.42, color: '#8d8d8d' }),
-    black: std({ color: '#0c0d10', roughness: 0.42 }),
-    rubber: std({ color: '#17181c', roughness: 0.85 }),
-    fabric: std({ color: '#2b2d3a', roughness: 0.95 }),
-    rack: std({ color: '#15171c', roughness: 0.38, metalness: 0.75 }),
-    metal: std({ color: '#9da2ab', roughness: 0.28, metalness: 0.95 }),
+    wood: std({ map: grain, bumpMap: grain, bumpScale: 0.6, roughness: 0.85, roughnessMap: T.wearMap(1, 1, 150) }),
+    planks: std({ map: planks, bumpMap: planks, bumpScale: 0.9, roughness: 0.8, roughnessMap: T.wearMap(1.5, 1.2, 135), color: '#8d8d8d' }),
+    black: std({ color: '#0c0d10', roughness: 0.75, roughnessMap: T.wearMap(1, 1, 145) }),
+    rubber: std({ color: '#17181c', roughness: 0.85, bumpMap: T.plasterBump(2, 2), bumpScale: 0.5 }),
+    fabric: std({ color: '#2b2d3a', roughness: 0.95, bumpMap: T.weaveBump(16, 16), bumpScale: 1.2 }),
+    rack: std({ color: '#15171c', roughness: 0.8, roughnessMap: brushed, metalness: 0.75 }),
+    metal: std({ color: '#9da2ab', roughness: 0.6, roughnessMap: brushed, metalness: 0.95 }),
     white: std({ color: '#e9e8e4', roughness: 0.55 }),
     paper: std({ color: '#cfccc3', roughness: 0.9 }),
     brass: std({ color: '#c8a45a', roughness: 0.32, metalness: 0.9 }),
-    steel: std({ color: '#474c57', roughness: 0.35, metalness: 0.85 }),
+    steel: std({ color: '#474c57', roughness: 0.75, roughnessMap: brushed, metalness: 0.85 }),
     board: std({ map: T.whiteboardTexture(), roughness: 0.3, color: '#c9c9c9' }),
     pcb: std({ color: '#0e3d2a', roughness: 0.5 }),
     glass: new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.04, transparent: true, opacity: 0.04, envMapIntensity: 1.2 }),
@@ -120,6 +175,8 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   const lit = (color: string, k = 1) =>
     new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), toneMapped: false });
 
+  /** Things that move every frame; each gets the time in seconds. */
+  const animated: ((t: number) => void)[] = [];
   type P = THREE.Object3D;
   const world = new THREE.Group();
   scene.add(world);
@@ -223,7 +280,7 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   const EX = RX + 0.08; //  centre of the east wall (server door, z 0.3..1.2)
   flat(world, RX * 2, RZ * 2, M.planks, 0, 0, 0);
   flat(world, 4, 3.4, std({ color: '#2a2623', roughness: 0.55 }), -5.08, 0, 1.35);
-  flat(world, 3.6, 3.6, std({ map: T.floorTexture(3.6, 3.6), roughness: 0.3, metalness: 0.1 }), 4.96, 0, 0.75);
+  flat(world, 3.6, 3.6, std({ map: T.floorTexture(3.6, 3.6), roughness: 0.7, roughnessMap: T.wearMap(1.5, 1.5, 110), metalness: 0.1 }), 4.96, 0, 0.75);
   box(world, 14.4, 0.1, 6.4, M.ceil, -0.2, H + 0.05, 0.3, false);
   box(world, RX * 2 + 0.2, H, 0.2, M.wall, 0, H / 2, -RZ - 0.1); // north
   box(world, RX * 2 + 0.2, H, 0.2, M.wall, 0, H / 2, RZ + 0.1); //  south
@@ -295,6 +352,17 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   const ledGreen = new THREE.Color('#3dff8a').multiplyScalar(1.6);
 
   // ---- lights -------------------------------------------------------------------------
+  /** A cone of lit haze: brightest at the fitting, fading down its length and toward its edge. */
+  const shaft = (color: string, k: number) =>
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: { c: { value: new THREE.Color(color) }, k: { value: k } },
+      vertexShader: 'varying float vH; varying vec3 vN; varying vec3 vV; void main() { vH = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform vec3 c; uniform float k; varying float vH; varying vec3 vN; varying vec3 vV; void main() { float e = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(c, e * e * pow(max(vH, 0.0), 1.5) * k); }',
+    });
   const spot = (x: number, z: number, tx: number, ty: number, tz: number, color: string, power: number, shadow = true, angle = 0.9) => {
     const l = new THREE.SpotLight(color, power, 9, angle, 0.7, 1.6);
     l.position.set(x, H - 0.06, z);
@@ -309,6 +377,16 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     // the fitting it comes from
     cyl(world, 0.05, 0.06, 0.05, M.black, x, H - 0.025, z, 16);
     cyl(world, 0.04, 0.04, 0.004, lit(color, 1.6), x, H - 0.052, z, 16);
+    // the shaft of light it throws through the haze
+    const from = new THREE.Vector3(x, H - 0.06, z);
+    const dir = new THREE.Vector3(tx, ty, tz).sub(from);
+    const len = Math.min(dir.length(), 1.9);
+    dir.normalize();
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(Math.tan(angle * 0.5) * len, len, 40, 1, true), shaft(color, 0.01 + power * 0.0022));
+    cone.position.copy(from).addScaledVector(dir, len / 2);
+    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+    cone.raycast = () => {};
+    fx.add(cone);
   };
   spot(0.3, -0.7, 0.3, 0.7, -1.8, L.key, 13, true, 0.6); //  desk: narrow, so it stays off the certificates above
   spot(-1.7, -0.7, -1.85, 1.5, -2.3, L.key, 3, false); //    whiteboard
@@ -337,6 +415,71 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   // a rug in the middle of the room
   flat(world, 2.6, 1.7, std({ color: '#23202f', roughness: 1 }), 0.1, 0.004, 0.1).receiveShadow = true;
   flat(world, 2.4, 1.5, std({ color: '#2f2a45', roughness: 1 }), 0.1, 0.012, 0.1).receiveShadow = true;
+
+  // ---- area lights: light from a surface, not a point, so its edges and shadows fall off softly ----
+  const area = (color: string, power: number, w: number, h: number, x: number, y: number, z: number, tx: number, ty: number, tz: number) => {
+    const l = new THREE.RectAreaLight(color, power, w, h);
+    l.position.set(x, y, z);
+    l.lookAt(tx, ty, tz);
+    scene.add(l);
+  };
+  area('#b7a4ff', 2.6, 1.6, 0.4, 0.1, 1.12, -2.08, 0.1, 0.7, 0); //     the three monitors, onto the desk and the chair
+  area('#a9c4ff', 4, 1.0, 0.55, 2.1, 1.4, RZ - 0.08, 2.1, 1.0, 0); // the Inboxa TV
+  area(L.aisle, 2.5, 0.8, 1.9, EX - 0.12, 1.1, 0.75, 0, 0.8, 0.75); // the server room, through its glass door
+
+  // ---- dust in the air, drifting ----
+  {
+    const n = 320;
+    const at = new Float32Array(n * 3);
+    let k = 5;
+    const rr = () => (k = (k * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < n; i++) at.set([(rr() - 0.5) * RX * 1.9, rr() * 2.5, (rr() - 0.5) * RZ * 1.9], i * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(at, 3));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { t: { value: 0 } },
+      vertexShader: 'uniform float t; varying float vA; void main() { vec3 p = position; float s = fract(position.x * 7.31 + position.z * 3.17); p.y = mod(p.y + t * (0.004 + s * 0.008), 2.5); p.x += sin(t * 0.21 + s * 40.0) * 0.06; p.z += cos(t * 0.17 + s * 25.0) * 0.06; vec4 mv = modelViewMatrix * vec4(p, 1.0); vA = 0.25 + 0.75 * s; gl_PointSize = (1.5 + s * 2.5) / -mv.z; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'varying float vA; void main() { float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(0.85, 0.8, 1.0, smoothstep(0.5, 0.1, d) * 0.22 * vA); }',
+    });
+    const dust = new THREE.Points(geo, mat);
+    dust.frustumCulled = false;
+    dust.raycast = () => {};
+    fx.add(dust);
+    animated.push((t) => { mat.uniforms.t.value = t; });
+  }
+
+  // ---- scatter: the small things a used room collects ----
+  {
+    let k = 23;
+    const rr = () => (k = (k * 16807) % 2147483647) / 2147483647;
+    // sticky notes on the wall over the left monitor
+    const noteGeo = new THREE.PlaneGeometry(0.072, 0.072);
+    ['#e8d36a', '#e58fb1', '#8fd0a8', '#e8d36a', '#8fb8e8', '#e8d36a', '#e58fb1', '#8fd0a8'].forEach((c, i) => {
+      const n = put(world, new THREE.Mesh(noteGeo, std({ color: c, roughness: 0.9 })), -0.74 + (i % 4) * 0.085 + (rr() - 0.5) * 0.03, 1.72 - Math.floor(i / 4) * 0.09 + (rr() - 0.5) * 0.03, -RZ + 0.004 + i * 0.0006, false);
+      n.rotation.set(-0.05 - rr() * 0.08, 0, (rr() - 0.5) * 0.35);
+    });
+    // a notebook and pens on the desk
+    const nb = rbox(world, 0.15, 0.012, 0.21, std({ color: '#1d2433', roughness: 0.7 }), 0.6, 0.764, -1.62, 0.004);
+    nb.rotation.y = 0.22;
+    ['#1f4fbf', '#c2332b', '#111318'].forEach((c, i) => {
+      const pen = cyl(world, 0.0045, 0.0045, 0.14, std({ color: c, roughness: 0.35 }), 0.58 + i * 0.03 + rr() * 0.02, 0.775 + (i === 2 ? -0.011 : 0), -1.63 + rr() * 0.05, 10);
+      pen.rotation.set(Math.PI / 2, 0, (rr() - 0.5) * 1.2);
+      if (i === 2) pen.position.x = 0.73;
+    });
+    // a paper bin by the desk, and the shots that missed it
+    const bin = cyl(world, 0.13, 0.1, 0.3, std({ color: '#22242c', roughness: 0.6, metalness: 0.4, side: THREE.DoubleSide }), 1.66, 0.15, -1.98, 20);
+    (bin.geometry as THREE.CylinderGeometry).dispose();
+    bin.geometry = new THREE.CylinderGeometry(0.13, 0.1, 0.3, 20, 1, true);
+    cyl(world, 0.1, 0.1, 0.006, M.black, 1.66, 0.004, -1.98, 20);
+    const ball = new THREE.IcosahedronGeometry(0.032, 0);
+    const ballMat = std({ color: '#77746c', roughness: 0.95, flatShading: true });
+    [[1.66, 0.2, -1.98], [1.63, 0.24, -2.0], [1.45, 0.03, -1.7], [1.78, 0.03, -1.62], [1.36, 0.03, -1.52], [1.9, 0.03, -1.86]].forEach(([x, y, z]) => {
+      put(world, new THREE.Mesh(ball, ballMat), x, y, z).rotation.set(rr() * 6, rr() * 6, rr() * 6);
+    });
+  }
 
   // ---- 3 / 15: the desk --------------------------------------------------------------------
   {
@@ -376,7 +519,7 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     box(lid, 0.322, 0.212, 0.002, M.black, 0, 0.11, 0.0036, false);
     screenMesh(lid, S.contactTerminal(), 0.305, 0, 0.112, 0.006);
     // business card, mug, a small framed photo
-    plate(g, `${profile.name}\n${profile.role}\n${profile.email}`, 0.09, 0.055, 0.47, 0.7605, 0.3, { bg: '#f4f2ec', fg: '#14161c', size: 0.6, font: 'sans', weight: 600 }, true)
+    plate(g, `${profile.name}\n${profile.role}\n${profile.email}`, 0.09, 0.055, 0.47, 0.7605, 0.3, { bg: '#b9b6ae', fg: '#14161c', size: 0.6, font: 'sans', weight: 600 }, true)
       .rotation.set(-Math.PI / 2, 0, 0.35);
     // his thermal mug: name in script lettering, turned toward the last shot
     const mug = group(g, 0.63, top, 0.14, Math.PI + 0.08);
@@ -440,7 +583,6 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     box(g, 0.56, 0.02, 0.2, lit(L.strip, 0.6), 0, 0.012, F + 0.06, false);
     return g;
   }
-  const animated: ((t: number) => void)[] = [];
   {
     const rowA: THREE.Group[] = [];
     const rowB: THREE.Group[] = [];
@@ -694,6 +836,7 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     composer.setPixelRatio(DPR);
     composer.setSize(vw, vh);
     narrow = vw < 900;
+    bokeh.enabled = dofOk && !narrow; // phones skip depth of field: it costs a second pass over the scene
     camera.aspect = vw / vh;
     camera.fov = narrow ? 64 : vw / vh < 1.5 ? 58 : 52;
   }
@@ -715,6 +858,7 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   let fz = 0;
   const fPos = new THREE.Vector3();
   const fLook = new THREE.Vector3();
+  let focusDist = 2.5;
   /** Walk up to a framed picture and face it; null lets go. */
   function focus(o: THREE.Object3D | null) {
     focusOn = !!o;
@@ -818,6 +962,10 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     }
     camera.position.copy(pos);
     camera.lookAt(look);
+    // keep whatever is being looked at in focus
+    focusDist += (pos.distanceTo(look) - focusDist) * 0.08;
+    (bokeh.uniforms as Record<string, THREE.IUniform>).focus.value = focusDist;
+    grade.uniforms.t.value = t;
     // shift the picture away from wherever the text card sits
     const side = a.side + (b.side - a.side) * f;
     if (narrow) camera.setViewOffset(vw, vh, 0, vh * 0.17, vw, vh);

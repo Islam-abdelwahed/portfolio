@@ -347,3 +347,80 @@ export const badgeTexture = (event: string, line: string, name: string, color: s
       x += w;
     }
   });
+
+// ---- greyscale data maps: bump (surface relief) and roughness (where a surface is shiny or dull) ----
+function dataTex(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void, repeat: [number, number]) {
+  const tex = canvasTex(w, h, paint, repeat);
+  tex.colorSpace = THREE.NoColorSpace; // numbers, not colours
+  return tex;
+}
+const grey = (v: number, a = 1) => `rgba(${v | 0},${v | 0},${v | 0},${a})`;
+
+/** Rolled wall paint: fine orange-peel grain with faint roller bands. */
+export const plasterBump = (rx: number, ry: number) =>
+  dataTex(512, 512, (g) => {
+    g.fillStyle = grey(128);
+    g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 16000; i++) {
+      g.fillStyle = grey(70 + rnd() * 120, 0.5);
+      const s = 1 + rnd() * 2.5;
+      g.fillRect(rnd() * 512, rnd() * 512, s, s);
+    }
+    for (let i = 0; i < 10; i++) {
+      g.fillStyle = grey(rnd() > 0.5 ? 150 : 106, 0.12);
+      g.fillRect(rnd() * 512, 0, 20 + rnd() * 50, 512);
+    }
+  }, [rx, ry]);
+
+/** Woven cloth: threads going over and under. */
+export const weaveBump = (rx: number, ry: number) =>
+  dataTex(64, 64, (g) => {
+    g.fillStyle = grey(70);
+    g.fillRect(0, 0, 64, 64);
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 8; j++) {
+        const over = (i + j) % 2 === 0;
+        g.fillStyle = grey(over ? 190 : 120);
+        if (over) g.fillRect(i * 8, j * 8 + 1, 8, 6);
+        else g.fillRect(i * 8 + 1, j * 8, 6, 8);
+      }
+    }
+  }, [rx, ry]);
+
+/** Wear: patches rubbed shinier or duller, and fine scratches. `base` (0-255) is the average roughness. */
+export const wearMap = (rx: number, ry: number, base: number) =>
+  dataTex(512, 512, (g) => {
+    g.fillStyle = grey(base);
+    g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 70; i++) {
+      const x = rnd() * 512;
+      const y = rnd() * 512;
+      const r = 20 + rnd() * 110;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, grey(rnd() > 0.5 ? base + 70 : base - 70, 0.4));
+      gr.addColorStop(1, grey(base, 0));
+      g.fillStyle = gr;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 160; i++) {
+      g.strokeStyle = grey(base + 60 + rnd() * 40, 0.3);
+      g.lineWidth = 0.6 + rnd();
+      const x = rnd() * 512;
+      const y = rnd() * 512;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + (rnd() - 0.5) * 90, y + (rnd() - 0.5) * 90);
+      g.stroke();
+    }
+  }, [rx, ry]);
+
+/** Brushed metal: long fine streaks. */
+export const brushedMap = () =>
+  dataTex(256, 256, (g) => {
+    g.fillStyle = grey(120);
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 500; i++) {
+      g.fillStyle = grey(50 + rnd() * 150, 0.25);
+      g.fillRect(0, rnd() * 256, 256, 0.5 + rnd() * 1.2);
+    }
+  }, [1, 1]);
