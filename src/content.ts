@@ -12,6 +12,8 @@ export const profile = {
   phone: '+20 115 678 5602',
   phoneHref: 'tel:+201156785602',
   cv: './Islam-Elsayed-CV.pdf',
+  /** Answers { url } for the newest PDF in the CV folder on Drive; the file above is the fallback. */
+  cvApi: 'https://script.google.com/macros/s/AKfycbwFpRN1Nkqutm3OpcoK-bt8hfozT-f5tFJaNIO5DomzdxGzGHOc1FKVz2-5qtBYbOs/exec?endpoint=cv',
   github: GH,
   linkedin: 'https://linkedin.com/in/islamelsayed0',
   heroLine:

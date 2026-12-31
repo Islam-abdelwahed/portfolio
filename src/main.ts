@@ -66,7 +66,7 @@ const html = `
       <p class="lede">${esc(profile.heroLine)}</p>
       <div class="cta">
         <a class="btn" href="#about">Come in <span aria-hidden="true">↓</span></a>
-        <a class="btn ghost" href="${profile.cv}" download>Download CV</a>
+        <a class="btn ghost" data-cv href="${profile.cv}" download>Download CV</a>
       </div>
       <p class="links">${ext(profile.github, 'GitHub')}${ext(profile.linkedin, 'LinkedIn')}<a href="mailto:${profile.email}">Email</a></p>
       <p class="now">${esc(profile.now)}</p>
@@ -166,7 +166,7 @@ const html = `
       <a class="mail" href="mailto:${profile.email}">${profile.email}</a>
       <div class="cta">
         <button class="btn" id="copy" type="button">Copy email</button>
-        <a class="btn ghost" href="${profile.cv}" download>Download CV</a>
+        <a class="btn ghost" data-cv href="${profile.cv}" download>Download CV</a>
       </div>
       <ul class="receipt">
         <li><span>Phone</span><a href="${profile.phoneHref}">${profile.phone}</a></li>
@@ -249,6 +249,22 @@ onScroll();
 addEventListener('scroll', onScroll, { passive: true });
 addEventListener('resize', () => { measure(); onScroll(); });
 new ResizeObserver(() => { measure(); onScroll(); }).observe(document.body);
+
+// ---- the CV lives on Drive ---------------------------------------------------
+// The buttons start on the copy shipped with the site. If Drive answers with the
+// newest CV in the folder, they switch to it, so replacing the file there is enough.
+fetch(profile.cvApi)
+  .then((r) => r.json())
+  .then((d: { url?: unknown }) => {
+    if (typeof d.url !== 'string' || !d.url.startsWith('https://drive.google.com/')) return;
+    document.querySelectorAll<HTMLAnchorElement>('a[data-cv]').forEach((a) => {
+      a.href = d.url as string;
+      a.removeAttribute('download'); // a file on another site opens; it cannot be forced to download
+      a.target = '_blank';
+      a.rel = 'noopener';
+    });
+  })
+  .catch(() => {}); // offline or Drive is down: the shipped copy still works
 
 // ---- menus cut straight to a section -----------------------------------------
 // Following a link by scrolling would walk the camera through every shot on the
