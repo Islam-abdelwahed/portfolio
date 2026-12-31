@@ -26,8 +26,6 @@ h1, h2, h3, h4, p, ul, ol, dl, dd { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 6px; }
-.skip { position: fixed; left: -999px; top: 8px; z-index: 50; background: var(--amber); color: #111; padding: 8px 14px; border-radius: 8px; }
-.skip:focus { left: 8px; }
 
 /* ---- the 3D room sits behind everything ---- */
 .sky, #scene { position: fixed; inset: 0; width: 100%; height: 100%; }

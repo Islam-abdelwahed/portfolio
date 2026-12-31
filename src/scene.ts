@@ -21,7 +21,9 @@ import { profile } from './content';
 // Each shot: where the eye is, what it looks at, and which way the picture is
 // pushed to leave room for the text card (side +1 = subject on the right,
 // -1 = on the left). Shots with side 0 have no card: they are steps on the walk.
-interface Shot { p: [number, number, number]; l: [number, number, number]; side: number }
+// `my` (optional) is the height to look at on a phone instead of l[1]: there the
+// scene only shows in a band at the top of the screen, so the aim has to be higher.
+interface Shot { p: [number, number, number]; l: [number, number, number]; side: number; my?: number }
 export const SHOTS: Shot[] = [
   { p: [-6.75, 1.55, 1.5], l: [-3, 1.45, 1.3], side: 1 }, //     0  corridor, the door
   { p: [-1.9, 1.55, 1.25], l: [0.7, 1.1, -1.3], side: -1 }, //   1  inside: the room
@@ -34,9 +36,9 @@ export const SHOTS: Shot[] = [
   { p: [1.5, 1.42, -0.55], l: [2.7, 1.0, -1.3], side: -1 }, //   8  payments
   { p: [1.75, 1.05, 0.2], l: [2.7, 0.5, -0.35], side: 1 }, //    9  the vault
   { p: [1.9, 1.5, 0.4], l: [2.1, 1.4, 2.3], side: -1 }, //       10 Inboxa
-  { p: [0.65, 1.42, 0.55], l: [0.5, 1.15, 2.2], side: 1 }, //    11 SAMS
-  { p: [-0.9, 1.5, -0.25], l: [-3, 1.25, -0.3], side: -1 }, //   12 bookshelf
-  { p: [-1.55, 1.55, -0.35], l: [-1.42, 1.42, 2.3], side: 1 }, //  13 the photo wall
+  { p: [0.65, 1.42, 0.55], l: [0.5, 1.15, 2.2], side: 1, my: 1.27 }, //    11 SAMS
+  { p: [-0.9, 1.5, -0.25], l: [-3, 1.25, -0.3], side: -1, my: 1.5 }, //   12 bookshelf
+  { p: [-1.55, 1.55, -0.35], l: [-1.42, 1.42, 2.3], side: 1, my: 1.8 }, //  13 the photo wall
   { p: [-0.6, 1.5, -0.4], l: [0.9, 1.0, -1.9], side: 0 }, //     14 walking back
   { p: [1.0, 1.15, -1.0], l: [1.16, 0.9, -1.9], side: -1 }, //   15 the laptop
 ];
@@ -279,7 +281,7 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   const WX = -RX - 0.08; // centre of the west wall (entry door, z 0.9..1.8)
   const EX = RX + 0.08; //  centre of the east wall (server door, z 0.3..1.2)
   flat(world, RX * 2, RZ * 2, M.planks, 0, 0, 0);
-  flat(world, 4, 3.4, std({ color: '#2a2623', roughness: 0.55 }), -5.08, 0, 1.35);
+  flat(world, 4, 3.4, std({ map: T.floorTexture(4, 3.4), color: '#8f8a9c', roughness: 0.6, roughnessMap: T.wearMap(2, 2, 105), metalness: 0.1 }), -5.08, 0, 1.35);
   flat(world, 3.6, 3.6, std({ map: T.floorTexture(3.6, 3.6), roughness: 0.7, roughnessMap: T.wearMap(1.5, 1.5, 110), metalness: 0.1 }), 4.96, 0, 0.75);
   box(world, 14.4, 0.1, 6.4, M.ceil, -0.2, H + 0.05, 0.3, false);
   box(world, RX * 2 + 0.2, H, 0.2, M.wall, 0, H / 2, -RZ - 0.1); // north
@@ -309,31 +311,79 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   box(world, RX * 2, 0.08, 0.015, M.black, 0, 0.04, RZ - 0.01, false);
 
   /** A door leaf hinged at z = z0, 0.9 m wide; it swings toward +x. */
-  function doorway(x: number, z0: number, leaf: THREE.Material) {
+  function doorway(x: number, z0: number, leaf: THREE.Material, lever = true) {
     box(world, 0.26, 2.14, 0.05, M.black, x, 1.07, z0 - 0.025);
     box(world, 0.26, 2.14, 0.05, M.black, x, 1.07, z0 + 0.925);
     box(world, 0.26, 0.05, 1.0, M.black, x, 2.125, z0 + 0.45);
     const d = group(world, x, 0, z0);
     rbox(d, 0.045, 2.08, 0.88, leaf, 0, 1.05, 0.45, 0.004);
-    for (const sx of [-1, 1]) {
+    for (const sx of lever ? [-1, 1] : []) {
       cyl(d, 0.012, 0.012, 0.05, M.metal, sx * 0.045, 1.02, 0.8, 12).rotation.z = Math.PI / 2;
       box(d, 0.014, 0.02, 0.12, M.metal, sx * 0.07, 1.02, 0.75);
     }
     return d;
   }
-  const door = doorway(WX, 0.9, M.wood);
-  box(door, 0.062, 1.3, 0.12, lit(L.aisle, 0.8), 0, 1.25, 0.66, false); // frosted slit: the room's light shows through
-  box(world, 0.2, 0.006, 0.86, lit(L.aisle, 1.3), WX, 0.004, 1.35, false); //   and under the door
-  const leak = new THREE.PointLight(L.aisle, 1.6, 2.6, 1.8);
-  leak.position.set(WX - 0.35, 0.25, 1.35);
+  // the entry door: grain running top to bottom, a frosted pane, long pull bars, a kick plate
+  const upright = grain.clone();
+  upright.center.set(0.5, 0.5);
+  upright.rotation = Math.PI / 2;
+  const door = doorway(WX, 0.9, std({ map: upright, bumpMap: upright, bumpScale: 0.6, color: '#efe2d6', roughness: 0.8, roughnessMap: T.wearMap(1, 2, 150) }), false);
+  {
+    // frosted glass: bright where the room's lamp is behind it, dimmer toward the ends, with a blurred shape or two
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 512;
+    const g2 = c.getContext('2d')!;
+    const gr = g2.createLinearGradient(0, 0, 0, 512);
+    gr.addColorStop(0, '#3b2670');
+    gr.addColorStop(0.3, '#b58cff');
+    gr.addColorStop(0.55, '#8d63e8');
+    gr.addColorStop(1, '#2c1c57');
+    g2.fillStyle = gr;
+    g2.fillRect(0, 0, 64, 512);
+    g2.filter = 'blur(14px)';
+    g2.fillStyle = 'rgba(20,10,50,.55)';
+    g2.fillRect(-10, 300, 50, 230); // the edge of the desk and chair, out of focus
+    g2.fillStyle = 'rgba(255,240,255,.5)';
+    g2.fillRect(18, 110, 60, 60); //   a monitor
+    const pane = new THREE.CanvasTexture(c);
+    pane.colorSpace = THREE.SRGBColorSpace;
+    box(door, 0.047, 1.3, 0.12, new THREE.MeshBasicMaterial({ map: pane, toneMapped: false, color: '#d9d9d9' }), 0, 1.25, 0.66, false);
+    for (const sx of [-1, 1]) {
+      cyl(door, 0.011, 0.011, 0.6, M.metal, sx * 0.065, 1.08, 0.8, 14);
+      for (const y of [0.84, 1.32]) cyl(door, 0.006, 0.006, 0.045, M.metal, sx * 0.045, y, 0.8, 8).rotation.z = Math.PI / 2;
+    }
+    box(door, 0.049, 0.2, 0.86, M.steel, 0, 0.13, 0.45, false); // kick plate
+  }
+  // a badge reader by the door: red until you step up to it
+  const entryReader = group(world, WX - 0.105, 1.15, 1.97, -Math.PI / 2);
+  rbox(entryReader, 0.07, 0.11, 0.02, M.black, 0, 0, 0, 0.006);
+  const entryLed = box(entryReader, 0.034, 0.008, 0.004, new THREE.MeshBasicMaterial({ toneMapped: false }), 0, 0.035, 0.011, false);
+  const underDoor = box(world, 0.2, 0.006, 0.86, lit(L.aisle, 1.3), WX, 0.004, 1.35, false); //   and under the door
+  // the light spilling under the door: kept at floor level so it lands on the floor, not on the door
+  const leak = new THREE.PointLight(L.aisle, 0.5, 1.8, 1.8);
+  leak.position.set(WX - 0.4, 0.12, 1.35); // not right on the tiles, or it shows as a bright dot in them
   scene.add(leak);
   // nameplate + portrait outside the entry door
   const portrait = image('./islam.jpg');
-  plate(world, `${profile.name.toUpperCase()}\n${profile.role}`, 0.44, 0.15, WX - 0.105, 1.22, 2.36, { bg: '#c8a45a', fg: '#1c1408', size: 0.72 }, true).rotation.y = -Math.PI / 2;
-  frame(world, portrait, 0.4, 1, WX - 0.115, 1.66, 2.36, -Math.PI / 2, { dark: true, mat: 0.04 });
-  box(world, 0.05, 0.03, 0.3, M.brass, WX - 0.13, 2.02, 2.36);
-  box(world, 0.006, 0.012, 0.26, lit('#ffe2b0', 1.4), WX - 0.14, 2.003, 2.36, false);
+  plate(world, `${profile.name.toUpperCase()}\n${profile.role}`, 0.42, 0.13, WX - 0.105, 1.17, 2.36, { bg: '#a88a4c', fg: '#1c1408', size: 0.72 }, true).rotation.y = -Math.PI / 2;
+  // the portrait: cropped closer to the face, a wide mat, and a picture light that washes down it
+  const closeUp = portrait.clone();
+  closeUp.repeat.set(0.64, 0.8);
+  closeUp.offset.set(0.18, 0);
+  frame(world, closeUp, 0.4, 0.8, WX - 0.115, 1.63, 2.36, -Math.PI / 2, { dark: true, mat: 0.06 });
+  box(world, 0.1, 0.012, 0.012, M.brass, WX - 0.14, 2.09, 2.36); //                         arm from the wall
+  cyl(world, 0.017, 0.017, 0.3, M.brass, WX - 0.2, 2.09, 2.36, 16).rotation.x = Math.PI / 2; // shade
+  box(world, 0.012, 0.004, 0.26, lit('#ffe2b0', 0.75), WX - 0.2, 2.072, 2.36, false); //    the lamp under it
+  {
+    const wash = new THREE.SpotLight('#ffd9aa', 2.2, 1.6, 0.75, 0.95, 1.4);
+    wash.position.set(WX - 0.24, 2.08, 2.36);
+    wash.target.position.set(WX - 0.1, 1.5, 2.36);
+    scene.add(wash, wash.target);
+  }
   box(world, 0.9, 0.03, 0.07, lit('#ffe6c4', 1.2), -5, H - 0.02, 1.35, false);
+  // LED strips along the foot of both walls, leading to the door
+  for (const z of [-0.335, 3.035]) box(world, 3.9, 0.012, 0.012, lit(L.aisle, 1.15), -5.12, 0.035, z, false);
 
   // the server-room door: steel, a slit window, a badge reader beside it
   const serverDoor = doorway(EX, 0.3, new THREE.MeshPhysicalMaterial({ color: '#cbb8ff', roughness: 0.06, transparent: true, opacity: 0.16, envMapIntensity: 1.5 }));
@@ -405,7 +455,8 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
   point(0.3, 1.1, -2.0, L.aisle, 2.2, 2.6); //  LED strip behind the monitors
   point(-1.7, 1.0, 2.0, '#ffb86a', 1.2, 2); //  under the photo shelf
   point(-5, 2.3, 1.35, '#ffcf99', 6, 5); //     corridor
-  point(-3.6, 2.1, 2.3, '#ffd9aa', 2, 2.5); //  picture light
+  point(-5.6, 0.2, -0.1, L.aisle, 0.9, 2.2); // floor strips
+  point(-4.4, 0.2, 2.8, L.aisle, 0.9, 2.2);
   point(4.9, 2.2, 0.75, L.aisle, 9, 5); //      server room
   point(5.9, 1.2, 0.75, L.aisle, 4, 3.5);
   // LED strips: along the top of the north wall and behind the desk
@@ -917,7 +968,9 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     path.getPoint((i + f) / (N - 1), pos);
     const a = SHOTS[i];
     const b = SHOTS[i + 1];
-    look.set(a.l[0] + (b.l[0] - a.l[0]) * f, a.l[1] + (b.l[1] - a.l[1]) * f, a.l[2] + (b.l[2] - a.l[2]) * f);
+    const ay = narrow ? a.my ?? a.l[1] : a.l[1];
+    const by = narrow ? b.my ?? b.l[1] : b.l[1];
+    look.set(a.l[0] + (b.l[0] - a.l[0]) * f, ay + (by - ay) * f, a.l[2] + (b.l[2] - a.l[2]) * f);
     if (!reducedMotion) {
       // a footstep's worth of bob while moving, a slow breath while standing
       const moving = clamp(Math.abs(target - cur) * 3, 0, 1);
@@ -968,12 +1021,17 @@ export function createScene(canvas: HTMLCanvasElement, reducedMotion: boolean): 
     grade.uniforms.t.value = t;
     // shift the picture away from wherever the text card sits
     const side = a.side + (b.side - a.side) * f;
-    if (narrow) camera.setViewOffset(vw, vh, 0, vh * 0.17, vw, vh);
+    if (narrow) camera.setViewOffset(vw, vh, 0, vh * 0.23, vw, vh); // phones keep the top 42% of the screen for the scene
     else camera.setViewOffset(vw, vh, -vw * 0.2 * side, 0, vw, vh);
     camera.updateProjectionMatrix();
 
     // the entry door swings open as you walk up to it and stays open
     door.rotation.y = smooth(cur, 0.1, 0.7) * 1.7;
+    // light only squeezes out under a shut door: once it is open there is no slit to glow
+    const shut = 1 - smooth(cur, 0.1, 0.5);
+    leak.intensity = 0.5 * shut;
+    underDoor.visible = shut > 0.03;
+    (entryLed.material as THREE.MeshBasicMaterial).color.copy(cur > 0.06 ? ledGreen : ledRed);
     // the server-room door: badge in, it opens; it shuts behind you on the way out
     const open = smooth(cur, DOOR_AT + 0.12, DOOR_AT + 0.6) * (1 - smooth(cur, DOOR_OUT + 0.45, DOOR_OUT + 0.9));
     serverDoor.rotation.y = open * 1.75;

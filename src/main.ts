@@ -39,7 +39,6 @@ const HISTORY = `
 // `data-cam="n"` on a card means: when this card is in view, the camera is at
 // shot n of the walk through the room (see scene.ts).
 const html = `
-<a class="skip" href="#about">Skip to content</a>
 
 <header class="nav">
   <a class="brand" href="#hello"><span class="hex">${profile.initials}</span>${esc(profile.name)}</a>
@@ -198,6 +197,7 @@ const pageTop = (el: HTMLElement) => el.getBoundingClientRect().top + scrollY;
 // Scroll positions at which each card (camera) and each section (rail) is "reached".
 let camAt: number[] = [];
 let secAt: number[] = [];
+let holdAt: number[] = [];
 let maxScroll = 1;
 function measure() {
   const vh = innerHeight;
@@ -207,6 +207,14 @@ function measure() {
     els.map((el, i) => (i === 0 ? 0 : i === els.length - 1 ? maxScroll : Math.min(maxScroll, pageTop(el) - vh * lead)));
   camAt = at(camEls);
   secAt = at(sections);
+  // On a phone a card can be taller than the screen. The camera stays on a card's
+  // scene until most of that card has been read, then walks to the next one.
+  const phone = innerWidth < 900;
+  holdAt = camEls.map((el, i) => {
+    if (!phone || i === camEls.length - 1) return camAt[i];
+    const read = pageTop(el) + el.offsetHeight - vh * 0.8; // the card's foot is well up the screen
+    return Math.max(camAt[i], Math.min(read, camAt[i + 1] - vh * 0.3));
+  });
 }
 
 /** Where `y` falls between anchors, as a fractional index. */
@@ -219,13 +227,35 @@ function indexAt(anchors: number[], y: number) {
   return n - 1;
 }
 
+// On a phone the cards are as wide as the screen and often taller than it, so a
+// card scrolling up would cover the whole scene. The top of the screen is kept as
+// a window onto the room: a card fades out as it rises past that line.
+const cards = [...document.querySelectorAll<HTMLElement>('.sheet, .hero-in')];
+const WINDOW = 0.42; // share of the screen height kept clear
+function keepWindow() {
+  const phone = innerWidth < 900;
+  const line = innerHeight * WINDOW;
+  for (const el of cards) {
+    const top = el.getBoundingClientRect().top;
+    const over = phone ? line - top : 0;
+    const mask = over > 0 ? `linear-gradient(to bottom, transparent ${Math.round(over - 36)}px, #000 ${Math.round(over)}px)` : '';
+    if (el.dataset.mask === mask) continue;
+    el.dataset.mask = mask;
+    el.style.setProperty('-webkit-mask-image', mask);
+    el.style.setProperty('mask-image', mask);
+  }
+}
+
 let active = -1;
 function onScroll() {
+  keepWindow();
   const k = indexAt(camAt, scrollY);
   const i = Math.min(camEls.length - 2, Math.floor(k));
   const a = Number(camEls[i].dataset.cam);
   const b = Number(camEls[i + 1].dataset.cam);
-  scene?.setProgress(a + (b - a) * (k - i));
+  const from = holdAt[i] ?? camAt[i];
+  const f = scrollY <= from ? 0 : Math.min(1, (scrollY - from) / Math.max(1, camAt[i + 1] - from));
+  scene?.setProgress(a + (b - a) * f);
 
   const s = indexAt(secAt, scrollY);
   root.style.setProperty('--p', (s / (stops.length - 1)).toFixed(4));
