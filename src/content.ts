@@ -11,8 +11,9 @@ export const profile = {
   email: 'islamabdelwahed61@gmail.com',
   phone: '+20 115 678 5602',
   phoneHref: 'tel:+201156785602',
-  cv: './Islam-Elsayed-CV.pdf',
-  /** Answers { url } for the newest PDF in the CV folder on Drive; the file above is the fallback. */
+  /** The CV on Drive as of the last build: used only until, or if, cvApi does not answer. */
+  cv: 'https://drive.google.com/file/d/1TRsdconRcuJGt0i1RDpwBY4vnQPQ2b6a/view',
+  /** Answers { url } for the newest PDF in the CV folder on Drive; the link above is the fallback. */
   cvApi: 'https://script.google.com/macros/s/AKfycbwFpRN1Nkqutm3OpcoK-bt8hfozT-f5tFJaNIO5DomzdxGzGHOc1FKVz2-5qtBYbOs/exec?endpoint=cv',
   github: GH,
   linkedin: 'https://linkedin.com/in/islamelsayed0',
